@@ -1,0 +1,17 @@
+[project]
+name = "dnd-py"
+version = "0.1.0"
+description = "D&D combat tracker application"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "textual>=0.86.0",
+    "pyyaml>=6.0.0",
+]
+
+[project.scripts]
+dnd-tracker = "dnd_tracker.app:main"
+
+[build-system]
+requires = ["pdm-backend"]
+build-backend = "pdm.backend"

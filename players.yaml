@@ -1,0 +1,12 @@
+player_characters:
+  - name: Aldric the Brave
+    initiative: 12
+
+  - name: Elara Moonwhisper
+    initiative: 15
+
+  - name: Thorin Ironforge
+    initiative: 8
+
+  - name: Seraphina Lightbringer
+    initiative: 10
