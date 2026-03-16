@@ -19,7 +19,10 @@ from dnd_tracker.config import load_players_config
 class InitiativeDialog(ModalScreen):
     """Dialog for setting character initiative."""
 
-    BINDINGS = [("escape", "app.pop_screen", "Close")]
+    BINDINGS = [
+        ("escape", "app.pop_screen", "Close"),
+        ("enter", "submit_dialog", "Submit"),
+    ]
 
     def __init__(self, character_name: str, current_initiative: int, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -52,11 +55,23 @@ class InitiativeDialog(ModalScreen):
     async def on_cancel_pressed(self) -> None:
         self.dismiss(None)
 
+    def action_submit_dialog(self) -> None:
+        """Submit the dialog with the current value."""
+        input_widget = self.query_one("#initiative-input", Input)
+        try:
+            value = int(input_widget.value)
+            self.dismiss(value)
+        except ValueError:
+            input_widget.value = str(self.current_initiative)
+
 
 class AddNPCDialog(ModalScreen):
     """Dialog for adding a new NPC."""
 
-    BINDINGS = [("escape", "app.pop_screen", "Close")]
+    BINDINGS = [
+        ("escape", "app.pop_screen", "Close"),
+        ("ctrl+j", "submit_dialog", "Submit"),
+    ]
 
     def compose(self) -> ComposeResult:
         yield Label("Add New Character", id="dialog-title")
@@ -98,6 +113,31 @@ class AddNPCDialog(ModalScreen):
     @on(Button.Pressed, "#cancel-button")
     async def on_cancel_pressed(self) -> None:
         self.dismiss(None)
+
+    def action_submit_dialog(self) -> None:
+        """Submit the dialog with the current values."""
+        name_input = self.query_one("#name-input", Input)
+        init_input = self.query_one("#initiative-input", Input)
+        health_input = self.query_one("#health-input", Input)
+        max_health_input = self.query_one("#max-health-input", Input)
+
+        name = name_input.value.strip()
+        if not name:
+            return
+
+        try:
+            initiative = int(init_input.value) if init_input.value.strip() else 0
+            health = int(health_input.value) if health_input.value.strip() else 10
+            max_health = int(max_health_input.value) if max_health_input.value.strip() else 10
+
+            self.dismiss({
+                "name": name,
+                "initiative": initiative,
+                "health": health,
+                "max_health": max_health,
+            })
+        except ValueError:
+            pass
 
 
 class HealthDialog(ModalScreen):
@@ -149,8 +189,11 @@ class DNDTrackerApp(App):
 
     BINDINGS = [
         ("q", "quit", "Quit"),
+        ("k", "move_selection('up')", "Move up"),
+        ("j", "move_selection('down')", "Move down"),
         ("up", "move_selection('up')", "Move up"),
         ("down", "move_selection('down')", "Move down"),
+        ("G", "move_to_bottom", "Go to bottom"),
         ("+", "modify_health_dialog(1)", "Modify health (+1 dialog)"),
         ("-", "modify_health_dialog(-1)", "Modify health (-1 dialog)"),
         ("i", "set_initiative_dialog", "Set initiative"),
@@ -204,6 +247,9 @@ class DNDTrackerApp(App):
         self.last_d_key_time: float = 0.0
         self.pending_dd: bool = False
         self.dd_reset_task: Optional[asyncio.Task] = None
+        self.last_g_key_time: float = 0.0
+        self.pending_gg: bool = False
+        self.gg_reset_task: Optional[asyncio.Task] = None
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -228,7 +274,7 @@ class DNDTrackerApp(App):
         self.refresh_table()
 
     def on_key(self, event: Key) -> None:
-        """Handle key events for 'dd' command."""
+        """Handle key events for 'dd' and 'gg' commands."""
         if event.character == "d":
             current_time = time.time()
             if self.pending_dd and (current_time - self.last_d_key_time) < 0.5:
@@ -254,9 +300,37 @@ class DNDTrackerApp(App):
                         pass
 
                 self.dd_reset_task = asyncio.create_task(reset_pending())
+        elif event.character == "g":
+            current_time = time.time()
+            if self.pending_gg and (current_time - self.last_g_key_time) < 0.5:
+                # Second keypress within 0.5 seconds - it's 'gg'
+                table = self.query_one(DataTable)
+                if table.row_count > 0:
+                    table.move_cursor(row=0)
+                self.pending_gg = False
+                event.stop()
+            else:
+                # First keypress
+                self.pending_gg = True
+                self.last_g_key_time = current_time
+
+                # Cancel any existing reset task
+                if self.gg_reset_task and not self.gg_reset_task.done():
+                    self.gg_reset_task.cancel()
+
+                # Schedule reset of pending flag
+                async def reset_pending():
+                    try:
+                        await asyncio.sleep(0.5)
+                        self.pending_gg = False
+                    except asyncio.CancelledError:
+                        pass
+
+                self.gg_reset_task = asyncio.create_task(reset_pending())
         elif event.character:
-            # Any other character key resets the dd detection
+            # Any other character key resets the dd and gg detection
             self.pending_dd = False
+            self.pending_gg = False
 
     def refresh_table(self) -> None:
         """Refresh the DataTable with current character data."""
@@ -316,6 +390,18 @@ class DNDTrackerApp(App):
             table.move_cursor(row=table.cursor_row - 1)
         elif direction == "down":
             table.move_cursor(row=table.cursor_row + 1)
+
+    def action_move_to_top(self) -> None:
+        """Move cursor to the top of the table."""
+        table = self.query_one(DataTable)
+        if table.row_count > 0:
+            table.move_cursor(row=0)
+
+    def action_move_to_bottom(self) -> None:
+        """Move cursor to the bottom of the table."""
+        table = self.query_one(DataTable)
+        if table.row_count > 0:
+            table.move_cursor(row=table.row_count - 1)
 
     def action_set_initiative_dialog(self) -> None:
         """Open dialog to set selected character's initiative."""
